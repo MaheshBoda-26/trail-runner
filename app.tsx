@@ -36,6 +36,10 @@ function App() {
     [logs, setLogs] = useState<string[]>([]),
     [err, setError] = useState(""),
     [model, setModel] = useState(""),
+    [models, setModels] = useState<{slug:string; display_name:string}[]>([]),
+    [customModel, setCustomModel] = useState(false),
+    [apiKey, setApiKey] = useState(""),
+    [hasApiKey, setHasApiKey] = useState(false),
     [test, setTest] = useState(""),
     [pending, setPending] = useState(false);
   const [attempts, setAttempts] = useState<any[]>([]),
@@ -51,6 +55,9 @@ function App() {
         setRepos(v.repos);
         setRepo(v.repos[0] || "");
         setModel(v.model);
+        setModels(v.models || []);
+        setCustomModel(!!v.model && !(v.models || []).some((item: {slug:string}) => item.slug === v.model));
+        setHasApiKey(v.hasApiKey);
       })
       .catch((e) => setError(e.message));
   }, []);
@@ -223,10 +230,15 @@ function App() {
             <div className="grid">
               <label>
                 Codex model
-                <input
-                  value={model}
-                  onChange={(e) => setModel(e.target.value)}
-                />
+                <select value={customModel ? '__custom' : model} onChange={(e) => {
+                  if (e.target.value === '__custom') { setCustomModel(true); setModel(''); }
+                  else { setCustomModel(false); setModel(e.target.value); }
+                }}>
+                  <option value="">Select a model</option>
+                  {models.map((item) => <option key={item.slug} value={item.slug}>{item.display_name}</option>)}
+                  <option value="__custom">Other model…</option>
+                </select>
+                {customModel && <input aria-label="Custom model name" value={model} onChange={(e) => setModel(e.target.value)} placeholder="Model ID" />}
               </label>
               <label>
                 Test command
@@ -237,6 +249,10 @@ function App() {
                 />
               </label>
             </div>
+            <label>OpenAI API key <small>{hasApiKey ? 'Saved for this server session' : 'Optional when signed in with Codex'}</small>
+              <input type="password" autoComplete="off" value={apiKey} onChange={(e) => setApiKey(e.target.value)} placeholder="Enter an API key" />
+            </label>
+            <button disabled={!apiKey.trim() || busy} onClick={async () => { try { await api('credentials', {apiKey}); setApiKey(''); setHasApiKey(true); setError(''); } catch (e) { setError(String(e)); } }}>Use API key</button>
             <button
               className="primary"
               disabled={busy || !detail || !model}

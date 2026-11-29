@@ -98,7 +98,7 @@ export async function publish(r: Run, signal: AbortSignal) {
   r.state = "ready";
   save(r);
 }
-async function agent(r: Run, kind: string, signal: AbortSignal) {
+async function agent(r: Run, kind: string, signal: AbortSignal, apiKey?: string) {
   const review = kind === "review",
     dir = join(root(r), randomUUID()),
     work = join(dir, "work"),
@@ -115,7 +115,7 @@ async function agent(r: Run, kind: string, signal: AbortSignal) {
     process.env.CODEX_HOME || join(homedir(), ".codex"),
     "auth.json",
   );
-  const key = process.env.OPENAI_API_KEY;
+  const key = apiKey || process.env.OPENAI_API_KEY;
 
   if (!key) {
     try {
@@ -431,7 +431,7 @@ async function attach(r: Run) {
   r.state = "publishing";
   save(r);
 }
-export async function execute(r: Run, action: string, signal: AbortSignal) {
+export async function execute(r: Run, action: string, signal: AbortSignal, apiKey?: string) {
   try {
     if (action === "retry") {
       if (!r.target || !r.checkpoint) await attach(r);
@@ -460,7 +460,7 @@ export async function execute(r: Run, action: string, signal: AbortSignal) {
       );
       // Keep setup files out of implementation commits. Restore tracked setup edits.
       await git(r, "restore", "--staged", "--worktree", "--", ".");
-      await agent(r, "implement", signal);
+      await agent(r, "implement", signal, apiKey);
       if (r.state === "no changes") return;
       await publish(r, signal);
       return;
@@ -476,7 +476,7 @@ export async function execute(r: Run, action: string, signal: AbortSignal) {
         if (r.round >= 3) throw Error("Three fix rounds already used");
         r.round++;
         save(r);
-        await agent(r, "fix", signal);
+        await agent(r, "fix", signal, apiKey);
         if (r.state === "no changes") {
           r.phase = "Stopped: fix made no changes";
           r.state = "ready";
@@ -488,7 +488,7 @@ export async function execute(r: Run, action: string, signal: AbortSignal) {
       const previous = r.findings;
       r.state = "running";
       save(r);
-      const findings = await agent(r, "review", signal);
+      const findings = await agent(r, "review", signal, apiKey);
       if (!findings) throw Error("Review incomplete");
       r.reviewSha = r.published;
       r.findings = findings;

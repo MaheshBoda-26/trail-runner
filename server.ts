@@ -23,6 +23,7 @@ const port = Number(process.env.PORT || 4173),
 const singleton = new DatabaseSync(join(data, "worker-lock.sqlite"));
 singleton.exec("BEGIN EXCLUSIVE");
 let active: { id: string; ctrl: AbortController } | undefined;
+let sessionApiKey = process.env.OPENAI_API_KEY || "";
 function start(r: Run, action: string) {
   if (active) throw Error("Worker busy");
   const ctrl = new AbortController();
@@ -30,7 +31,7 @@ function start(r: Run, action: string) {
   r.state = "running";
   r.error = undefined;
   save(r);
-  void execute(r, action, ctrl.signal).finally(() => {
+  void execute(r, action, ctrl.signal, sessionApiKey).finally(() => {
     active = undefined;
   });
 }
@@ -89,7 +90,12 @@ const server = http.createServer(async (req, res) => {
               )
             ).match(/^model\s*=\s*"([^"]+)"/m)?.[1] || "";
         } catch {}
-        return json({ repos, model: process.env.RUNNER_MODEL || model });
+        let models: { slug: string; display_name: string }[] = [];
+        try {
+          const cache = JSON.parse(await readFile(join(process.env.CODEX_HOME || join(homedir(), '.codex'), 'models_cache.json'), 'utf8'));
+          models = cache.models.filter((item: any) => item.visibility === 'list' && typeof item.slug === 'string').map((item: any) => ({slug: item.slug, display_name: item.display_name || item.slug}));
+        } catch {}
+        return json({ repos, model: process.env.RUNNER_MODEL || model, models, hasApiKey: !!sessionApiKey });
       }
       if (u.pathname === "/api/trails") {
         const repo = validRepo(q("repo"));
@@ -197,6 +203,12 @@ const server = http.createServer(async (req, res) => {
       };
       start(r, "start");
       return json({ id });
+    }
+    if (req.method === "POST" && u.pathname === "/api/credentials") {
+      const b = await body();
+      if (typeof b.apiKey !== 'string' || !b.apiKey.trim() || b.apiKey.length > 4096) throw Error('Enter a valid API key');
+      sessionApiKey = b.apiKey.trim();
+      return json({ ok: true });
     }
     if (req.method === "POST" && u.pathname === "/api/action") {
       const b = await body(),
