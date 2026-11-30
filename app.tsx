@@ -51,11 +51,8 @@ function App() {
     [model, setModel] = useState(""),
     [models, setModels] = useState<Model[]>([]),
     [customModel, setCustomModel] = useState(false),
-    [apiKey, setApiKey] = useState(""),
-    [hasApiKey, setHasApiKey] = useState(false),
     [test, setTest] = useState(""),
     [pending, setPending] = useState(false),
-    [savingKey, setSavingKey] = useState(false),
     [catalogLoading, setCatalogLoading] = useState(true),
     [trailsLoading, setTrailsLoading] = useState(false),
     [catalogError, setCatalogError] = useState(false),
@@ -75,7 +72,6 @@ function App() {
         setModel(v.model);
         setModels(v.models || []);
         setCustomModel(!!v.model && !(v.models || []).some((item: Model) => item.slug === v.model));
-        setHasApiKey(v.hasApiKey);
       })
       .catch((e) => {
         setCatalogError(true);
@@ -187,21 +183,7 @@ function App() {
       setPending(false);
     }
   }
-  async function saveKey() {
-    setSavingKey(true);
-    setError("");
-    try {
-      await api("credentials", { apiKey });
-      setApiKey("");
-      setHasApiKey(true);
-    } catch (e) {
-      setError(String(e));
-    } finally {
-      setSavingKey(false);
-    }
-  }
-
-  const busy = !!active || pending || savingKey,
+  const busy = !!active || pending,
     stale =
       !!run?.reviewSha &&
       ((remote !== null && remote !== run.reviewSha) ||
@@ -327,14 +309,6 @@ function App() {
                     <input value={model} onChange={(e) => setModel(e.target.value)} placeholder="Model ID" />
                   </label>
                 )}
-                <details className="credentials">
-                  <summary>OpenAI API key <span>{hasApiKey ? "Set for this session" : "Optional with Codex sign-in"}</span></summary>
-                  <form className="credential-form" onSubmit={(e) => { e.preventDefault(); void saveKey(); }}>
-                    <label className="visually-hidden" htmlFor="api-key">API key</label>
-                    <input id="api-key" type="password" autoComplete="off" value={apiKey} onChange={(e) => setApiKey(e.target.value)} placeholder="Enter an API key" />
-                    <button type="submit" disabled={!apiKey.trim() || busy}>{savingKey ? "Saving…" : "Use API key"}</button>
-                  </form>
-                </details>
               </div>
               <div className="trail-brief">
                 <h3>Trail brief</h3>

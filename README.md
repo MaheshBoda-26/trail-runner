@@ -4,7 +4,9 @@ A single-operator dashboard for implementing Entire Trails with Codex. The Node 
 
 ## Run locally
 
-Requires Node 24+, Git with a configured author, Docker, Entire CLI (developed with 0.13.5 and git-remote-entire), an Entire login with native repository write access, and a Codex login stored in auth.json or OPENAI_API_KEY.
+Requires Node 24+, Git with a configured author, Docker, Entire CLI (developed with 0.13.5 and git-remote-entire), and an Entire login with native repository write access.
+
+Use your existing Codex sign-in or set `OPENAI_API_KEY` in a `.env` file at the project root. `npm start` loads the file when present. Restart the server after changing it. Git ignores `.env`.
 
 ```sh
 npm ci
