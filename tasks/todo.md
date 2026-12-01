@@ -42,3 +42,14 @@ Live acceptance remains for the latest checkout, including a seeded repair that 
 - [x] Build the dashboard at the redesign and environment configuration milestones.
 
 Both production builds passed. The credential file and runtime data are ignored by Git.
+
+## Entire-native orchestration
+
+- [x] Compare ProPR’s planning and execution workflow with Entire’s native Trail and Change operations.
+- [x] Persist queued actions and support bounded parallel Codex runs from the same base commit.
+- [x] Add editable planning drafts and explicit filing as Entire Trails.
+- [x] Add ordered Epics that wait for Entire to report the preceding Change merged.
+- [x] Connect dashboard navigation, model comparisons, queue controls, automatic review and repair, and MCP control.
+- [x] Verify persistence, cancellation, restart recovery, and new dashboard workflows.
+
+The build passed and all 18 regression tests passed with localhost listening enabled. A live planner smoke test was not run because the approval review blocked sending the private repository contents to the configured Codex service. Docker image inspection and the read-only fixture tests passed.

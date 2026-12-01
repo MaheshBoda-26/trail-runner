@@ -5,6 +5,7 @@
   "scripts": {
     "build": "tsc --noEmit && vite build",
     "start": "node --env-file-if-exists=.env --disable-warning=ExperimentalWarning server.ts",
+    "mcp": "node mcp.ts",
     "test": "node --test test/*.test.ts"
   },
   "engines": {
