@@ -7,6 +7,7 @@ import { resolve, join } from "node:path";
 export const data = resolve(process.env.RUNNER_DATA || ".runtime");
 mkdirSync(data, { recursive: true, mode: 0o700 });
 export type Finding = { file?: string; line?: number; message: string };
+export type RunAction = "start" | "retry" | "review" | "fix" | "review-fix" | "followup";
 export type Run = {
   id: string;
   repo: string;
@@ -39,6 +40,16 @@ export type Run = {
   usage?: Record<string, number>;
   testResult?: string;
   remoteHead?: string;
+  groupId?: string;
+  autoReview?: boolean;
+  estimatedCostUsd?: number;
+  queued?: {
+    action: RunAction;
+    order: number;
+    previousState: string;
+    previousPhase: string;
+    instruction?: string;
+  };
 };
 export const db = new DatabaseSync(join(data, "runner.sqlite"));
 db.exec(`PRAGMA journal_mode=WAL;
@@ -59,6 +70,10 @@ export function runs(): Run[] {
     .all()
     .map((x) => JSON.parse(String(x.value)))
     .sort((a, b) => b.created - a.created);
+}
+export function getRun(id: string): Run | undefined {
+  const row = db.prepare("SELECT value FROM runs WHERE id=?").get(id);
+  return row && JSON.parse(String(row.value));
 }
 export function log(id: string, s: string) {
   db.prepare("INSERT INTO events(run,time,message) VALUES(?,?,?)").run(
@@ -114,8 +129,8 @@ export async function cmd(
 export async function entire(...args: string[]) {
   return JSON.parse(await cmd("entire", [...args, "--json"]));
 }
-export function validRepo(repo: string) {
-  if (!/^et\/[\w.-]+\/[\w.-]+$/.test(repo))
+export function validRepo(repo: unknown) {
+  if (typeof repo !== "string" || !/^et\/[\w.-]+\/[\w.-]+$/.test(repo))
     throw Error("Choose a native Entire repository");
   return repo;
 }
