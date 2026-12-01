@@ -12,7 +12,7 @@ import {
   save,
   verdict,
 } from "./core.ts";
-import type { Run, Finding } from "./core.ts";
+import type { Run, Finding, RunAction } from "./core.ts";
 
 const image = "entire-runner:local";
 const root = (r: Run) => join(data, r.id);
@@ -29,12 +29,26 @@ const phase = (r: Run, s: string) => {
   save(r);
   log(r.id, s);
 };
+async function linkedChange(r: Run) {
+  const trail = await entire("trail", "show", r.trail, "--repo", r.repo);
+  return (trail.changes || []).find(
+    (change: { branch?: string; branchName?: string; repository?: string }) =>
+      (change.branch === r.branch || change.branchName === r.branch) &&
+      (!change.repository || change.repository === r.repo.split("/").pop()),
+  );
+}
+function assertChangeOpen(r: Run, change: Awaited<ReturnType<typeof linkedChange>>) {
+  if (!change || String(change.id || change.number) !== r.changeId || (change.status && !["open", "draft"].includes(change.status)))
+    throw Error("The linked Change is no longer open. Inspect it in Entire before submitting more changes.");
+}
 export async function publish(r: Run, signal: AbortSignal) {
   if (!r.target || !r.checkpoint) throw Error("Missing prepared checkpoint");
   signal.throwIfAborted();
   const ref = "refs/heads/" + r.branch;
   const expected = r.published || "";
+  if (expected && expected !== r.target) assertChangeOpen(r, await linkedChange(r));
   if (publicationDecision(await head(r), expected, r.target) === "push") {
+    signal.throwIfAborted();
     await git(
       r,
       "push",
@@ -62,15 +76,10 @@ export async function publish(r: Run, signal: AbortSignal) {
     );
   signal.throwIfAborted();
   phase(r, "Linking Change");
-  const show = () => entire("trail", "show", r.trail, "--repo", r.repo);
-  const find = (t: any) =>
-    (t.changes || []).find(
-      (x: any) =>
-        (x.branch === r.branch || x.branchName === r.branch) &&
-        (!x.repository || x.repository === r.repo.split("/").pop()),
-    );
-  let change = find(await show());
+  let change = await linkedChange(r);
+  if (expected && expected !== r.target) assertChangeOpen(r, change);
   if (!change) {
+    signal.throwIfAborted();
     await entire(
       "trail",
       "link",
@@ -84,7 +93,7 @@ export async function publish(r: Run, signal: AbortSignal) {
       "--idempotency-key",
       r.id,
     );
-    change = find(await show());
+    change = await linkedChange(r);
   }
   if (!change?.url || !(change.id || change.number))
     throw Error("Branch is published but its Change could not be resolved");
@@ -98,7 +107,7 @@ export async function publish(r: Run, signal: AbortSignal) {
   r.state = "ready";
   save(r);
 }
-async function agent(r: Run, kind: string, signal: AbortSignal) {
+async function agent(r: Run, kind: string, signal: AbortSignal, instruction?: string) {
   const review = kind === "review",
     dir = join(root(r), randomUUID()),
     work = join(dir, "work"),
@@ -215,7 +224,9 @@ async function agent(r: Run, kind: string, signal: AbortSignal) {
         " to HEAD for concrete defects. Return only actionable findings with repository-relative file and 1-based line."
       : kind === "fix"
         ? "Fix these reviewed defects: " + JSON.stringify(r.findings)
-        : "Implement the following Trail intent.") +
+        : kind === "followup"
+          ? "Apply the operator's follow-up to the already implemented Trail.\n\nFollow-up:\n" + instruction + "\n\nOriginal Trail:"
+          : "Implement the following Trail intent.") +
     "\n" +
     r.title +
     "\n" +
@@ -243,7 +254,7 @@ async function agent(r: Run, kind: string, signal: AbortSignal) {
         ? "Reviewing " + source
         : kind === "fix"
           ? "Applying fixes"
-          : "Implementing Trail",
+          : kind === "followup" ? "Applying follow-up" : "Implementing Trail",
     );
     r.container = name;
     save(r);
@@ -342,6 +353,7 @@ async function agent(r: Run, kind: string, signal: AbortSignal) {
       signal.throwIfAborted();
       await git(r, "apply", "--index", patch);
       r.preparedTree = await git(r, "write-tree");
+      if (kind === "followup") r.round = 0;
       r.session = thread;
       r.sessionDir = session;
       r.target = undefined;
@@ -431,15 +443,18 @@ async function attach(r: Run) {
   r.state = "publishing";
   save(r);
 }
-export async function execute(r: Run, action: string, signal: AbortSignal) {
+export async function execute(
+  r: Run, action: Exclude<RunAction, "review-fix">, signal: AbortSignal, instruction?: string,
+) {
   try {
+    signal.throwIfAborted();
     if (action === "retry") {
       if (!r.target || !r.checkpoint) await attach(r);
       await publish(r, signal);
       return;
     }
-    await cmd("docker", ["info", "--format", "{{.Architecture}}"]);
-    await cmd("docker", ["image", "inspect", image]);
+    await cmd("docker", ["info", "--format", "{{.Architecture}}"], { signal });
+    await cmd("docker", ["image", "inspect", image], { signal });
     if (action === "start") {
       await mkdir(root(r), { recursive: true });
       await cmd("git", ["clone", r.remote, checkout(r)], { signal });
@@ -465,6 +480,22 @@ export async function execute(r: Run, action: string, signal: AbortSignal) {
       await publish(r, signal);
       return;
     }
+    if (action === "followup") {
+      if (!instruction) throw Error("A follow-up instruction is required");
+      if (!r.published || await head(r) !== r.published)
+        throw Error("Remote branch advanced. Inspect it in Entire before applying a follow-up.");
+      assertChangeOpen(r, await linkedChange(r));
+      log(r.id, "Follow-up requested: " + instruction);
+      await agent(r, "followup", signal, instruction);
+      if (r.state === "no changes") {
+        r.phase = "Follow-up made no changes";
+        r.state = "ready";
+        save(r);
+        return;
+      }
+      await publish(r, signal);
+      return;
+    }
     for (;;) {
       signal.throwIfAborted();
       r.remoteHead = await head(r);
@@ -474,6 +505,7 @@ export async function execute(r: Run, action: string, signal: AbortSignal) {
         if (!r.findings.length || r.reviewSha !== r.published)
           throw Error("Review this commit before fixing");
         if (r.round >= 3) throw Error("Three fix rounds already used");
+        assertChangeOpen(r, await linkedChange(r));
         r.round++;
         save(r);
         await agent(r, "fix", signal);

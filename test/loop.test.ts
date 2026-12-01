@@ -50,7 +50,7 @@ case "$1 $2" in
  git commit --amend --no-edit --trailer "Entire-Checkpoint: $id" >/dev/null
  git update-ref "refs/entire/checkpoints/$(printf %s "$id" | cut -c25-26)/$id" HEAD ;;
 "checkpoint explain") printf '{"checkpoint_id":"%s","sessions":[{"session_id":"fixture-session"}]}' "$3" ;;
-"trail show") printf '{"changes":[{"id":"1","branch":"codex/repair","url":"https://entire.com/fixture"}]}' ;;
+"trail show") printf '{"changes":[{"id":"1","branch":"codex/repair","url":"https://entire.com/fixture","status":"%s"}]}' "\${TRAIL_CHANGE_STATUS:-open}" ;;
 *) echo '{}' ;;
 esac`,
     { mode: 0o700 },
@@ -66,7 +66,7 @@ if(!out){const result=cp.spawnSync('sh',['-c',a.at(-1)],{cwd:work,stdio:'inherit
 let prompt='';process.stdin.on('data',s=>prompt+=s);process.stdin.on('end',()=>{
  if(prompt.includes('cancel fixture')){setTimeout(()=>{},5000);return}
  if(prompt.startsWith('Review')){const value=fs.readFileSync(p.join(work,'value'),'utf8'),bad=process.env.FORCE_ROUNDS||value==='broken';fs.writeFileSync(p.join(out,'answer'),JSON.stringify({findings:bad?[{file:'value',line:1,message:'Wrong value '+value}]:[]}))}
- else if(!prompt.includes('empty fixture'))fs.writeFileSync(p.join(work,'value'),process.env.FORCE_ROUNDS?String(Date.now()):prompt.startsWith('Fix')?'correct':'broken');
+ else if(!prompt.includes('empty fixture'))fs.writeFileSync(p.join(work,'value'),prompt.includes('Write updated value')?'extended':process.env.FORCE_ROUNDS?String(Date.now()):prompt.startsWith('Fix')?'correct':'broken');
  console.log(JSON.stringify({thread_id:'fixture-session'}));console.log(JSON.stringify({usage:{input_tokens:10}}))
 });`,
     { mode: 0o700 },
@@ -135,4 +135,17 @@ let prompt='';process.stdin.on('data',s=>prompt+=s);process.stdin.on('end',()=>{
   await execute(run, "fix", signal);
   assert.equal(run.phase, "Review: round limit");
   assert.equal(run.round, 3);
+  const previous = run.published;
+  process.env.TRAIL_CHANGE_STATUS = "merged";
+  await execute(run, "followup", signal, "Write updated value");
+  assert.match(run.error!, /no longer open/);
+  assert.equal(run.published, previous);
+  assert.equal(run.round, 3);
+  delete process.env.TRAIL_CHANGE_STATUS;
+  await execute(run, "followup", signal, "Write updated value");
+  assert.equal(run.state, "ready");
+  assert.equal(run.changeId, "1");
+  assert.equal(run.round, 0);
+  assert.notEqual(run.published, previous);
+  assert.equal(await cmd("git", ["--git-dir", remote, "show", "codex/repair:value"]), "extended");
 });

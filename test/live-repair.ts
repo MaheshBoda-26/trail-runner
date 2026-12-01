@@ -73,6 +73,7 @@ const r: Run = {
   baseSha: base,
   target: first,
   published: first,
+  changeId: "fixture",
   state: "ready",
   phase: "",
   created: Date.now(),
